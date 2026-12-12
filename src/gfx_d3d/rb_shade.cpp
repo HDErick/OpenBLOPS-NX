@@ -10,6 +10,12 @@ void __cdecl RB_ClearPixelShader()
     if ( gfxCmdBufState.pixelShader )
         R_HW_SetPixelShader(gfxCmdBufState.prim.device, 0);
     gfxCmdBufState.pixelShader = 0;
+    gfxCmdBufState.material = 0;
+    gfxCmdBufState.origMaterial = 0;
+    gfxCmdBufState.technique = 0;
+    gfxCmdBufState.pass = 0;
+    gfxCmdBufState.pixMaterial = 0;
+    gfxCmdBufState.pixTechnique = 0;
 }
 
 void __cdecl R_HW_SetPixelShader(IDirect3DDevice9 *device, const MaterialPixelShader *mtlShader)
@@ -194,14 +200,10 @@ void __cdecl R_EndPixMaterialInternal(GfxCmdBufState *state)
 
 void __cdecl R_SetPixPrimarySortKey(GfxCmdBufState *state, unsigned int primarySortKey)
 {
-    const char *v2; // eax
-
     if ( state->pixPrimarySortKey != primarySortKey )
     {
         R_EndPixMaterialInternal(state);
         state->pixPrimarySortKey = primarySortKey;
-        v2 = va("key: %d", state->pixPrimarySortKey);
-        //PIXSetMarker(-1, v2);
     }
 }
 

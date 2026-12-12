@@ -13815,6 +13815,12 @@ void GScr_OpenFile()
     {
         filename = Scr_GetString(0, SCRIPTINSTANCE_SERVER);
         mode = Scr_GetString(1u, SCRIPTINSTANCE_SERVER);
+        if ( strstr(filename, "..") )
+        {
+            Com_Printf(24, "OpenFile failed. Relative paths are not allowed!\n");
+            Scr_AddInt(-1, SCRIPTINSTANCE_SERVER);
+            return;
+        }
         for (filenum = 0; filenum < 1; ++filenum)
         {
             if (!level.openScriptIOFileHandles[filenum])
@@ -21122,7 +21128,7 @@ static void __cdecl GScr_SetMissionDvar_SP()
         }
         case DVAR_TYPE_STRING:
         {
-            char *value = Scr_GetString(1, SCRIPTINSTANCE_SERVER);
+            const char *value = Scr_GetString(1, SCRIPTINSTANCE_SERVER);
             if (!I_strcmp(dvarName, "mis_difficulty"))
             {
                 // One digit per level: the best difficulty it was beaten on.
@@ -21736,12 +21742,12 @@ BuiltinFunctionDef functions[] =
   { "setvotetime", GScr_SetVoteTime, 0 },
   { "setvoteyescount", GScr_SetVoteYesCount, 0 },
   { "setvotenocount", GScr_SetVoteNoCount, 0 },
-  { "openfile", GScr_OpenFile, 1 },
-  { "closefile", GScr_CloseFile, 1 },
-  { "fprintln", GScr_FPrintln, 1 },
-  { "fprintfields", GScr_FPrintFields, 1 },
-  { "freadln", GScr_FReadLn, 1 },
-  { "fgetarg", GScr_FGetArg, 1 },
+  { "openfile", GScr_OpenFile, 0 },
+  { "closefile", GScr_CloseFile, 0 },
+  { "fprintln", GScr_FPrintln, 0 },
+  { "fprintfields", GScr_FPrintFields, 0 },
+  { "freadln", GScr_FReadLn, 0 },
+  { "fgetarg", GScr_FGetArg, 0 },
   { "execdevgui", GScr_ExecDevgui, 1 },
   { "reportmtu", FUNCTION_NULLSUB, 0 },
   { "pcserverupdateplaylist", GScr_PCServerUpdatePlaylist, 0 },
@@ -24061,6 +24067,16 @@ void __cdecl GScr_AnimScripted_SP(scr_entref_t entref)
     GScr_StartScriptedAnim_SP(entref, true, false);
 }
 
+void __cdecl GScr_AnimRelative_SP(scr_entref_t entref)
+{
+    if (Scr_GetNumParam(SCRIPTINSTANCE_SERVER) > 8)
+        Scr_Error(SCRIPTINSTANCE_SERVER, "too many parameters", false);
+    if (Scr_GetNumParam(SCRIPTINSTANCE_SERVER) < 4)
+        Scr_Error(SCRIPTINSTANCE_SERVER,
+            "Incorrect number of parameters for animrelative command", false);
+    GScr_StartScriptedAnim_SP(entref, true, false);
+}
+
 void __cdecl GScr_AnimScriptedSkipRestart_SP(scr_entref_t entref)
 {
     if (Scr_GetNumParam(SCRIPTINSTANCE_SERVER) > 8)
@@ -25630,6 +25646,7 @@ BuiltinMethodDef methods_3[] =
   { "playersetgroundreferenceent", GScr_SPMethod_playersetgroundreferenceent, 0 },  // IMPLEMENTED from SP methods_3 entry 23, handler 0x007f27c0
   { "itemweaponsetoptions", GScr_ItemWeaponSetOptions_SP, 0 },
   { "animscripted", GScr_AnimScripted_SP, 0 },                                      // IMPLEMENTED (script_model path) from SP 0x00808690
+  { "animrelative", GScr_AnimRelative_SP, 0 },                                      // SP entity/actor scripted animation relative to origin/angles
   { "animscriptedskiprestart", GScr_AnimScriptedSkipRestart_SP, 0 },
   { "stopanimscripted", GScr_StopAnimScripted_SP, 0 },                              // IMPLEMENTED from SP 0x004ce100
   { "playerlinktoabsolute", GScr_PlayerLinkToAbsolute_SP, 0 },                      // IMPLEMENTED from SP 0x007f2f80

@@ -1284,8 +1284,14 @@ char *__cdecl Scr_ReadFile(
                 bool archive)
 {
     int file; // [esp+34h] [ebp-4h] BYREF
+    static const dvar_t *scr_useFastFileOnly = _Dvar_RegisterBool(
+        "scr_useFastFileOnly",
+        0,
+        0,
+        "Load scripts exclusively from fastfiles even when fs_game is set");
 
-    if ( fs_gameDirVar && *(_BYTE *)fs_gameDirVar->current.string )
+    if ( (!scr_useFastFileOnly || !scr_useFastFileOnly->current.enabled)
+        && fs_gameDirVar && *(_BYTE *)fs_gameDirVar->current.string )
     {
         if ( (FS_FOpenFileRead(extFilename, &file) & 0x80000000) != 0 )
         {
@@ -2049,6 +2055,13 @@ void __cdecl RuntimeError(
             abort_on_error = 0;
 #endif
         RuntimeErrorInternal(inst, abort_on_error ? 24 : 6, codePos, index, msg);
+        static const dvar_t *scr_suppressErrors = _Dvar_RegisterBool(
+            "scr_suppressErrors",
+            0,
+            0,
+            "Log script runtime errors without dropping the game");
+        if (abort_on_error && scr_suppressErrors && scr_suppressErrors->current.enabled)
+            return;
         if (abort_on_error)
         {
         error:

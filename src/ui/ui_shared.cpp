@@ -3413,6 +3413,12 @@ void __cdecl UI_OpenMenu_f()
     const char *v0; // eax
     uiInfo_s *uiInfo; // [esp+8h] [ebp-4h]
 
+    const char *mapname = Dvar_GetString("sv_mapname");
+    if ( Dvar_GetBool("cl_ingame") && mapname && *mapname
+        && I_stricmp(mapname, "frontend") != 0 && !Com_IsMenuLevel(mapname) )
+    {
+        return;
+    }
     uiInfo = UI_GetInfo(0);
     v0 = Cmd_Argv(1);
     Menus_OpenByName(0, &uiInfo->uiDC, v0);
@@ -4060,15 +4066,20 @@ enum UiNxMenuKind : unsigned char
     UI_NX_MENU_WEAPON,
     UI_NX_MENU_GAMEPAD_OPTIONS,
 };
-static const menuDef_t *s_nxKindMenu;
-static UiNxMenuKind s_nxKind;
+struct UiNxKindCacheEntry {
+    const menuDef_t *menu;
+    UiNxMenuKind kind;
+};
+static UiNxKindCacheEntry s_nxKindCache[4];
+static unsigned s_nxKindNext;
 
 static UiNxMenuKind UI_NX_MenuKind(const menuDef_t *menu)
 {
     if (!menu || !menu->window.name)
         return UI_NX_MENU_OTHER;
-    if (menu == s_nxKindMenu)
-        return s_nxKind;
+    for (unsigned i = 0; i < 4; ++i)
+        if (s_nxKindCache[i].menu == menu)
+            return s_nxKindCache[i].kind;
     static constexpr struct { const char *name; UiNxMenuKind kind; } kinds[] = {
         {"menu_cac_custom", UI_NX_MENU_CUSTOM_CLASS},
         {"cac_main", UI_NX_MENU_CLASS_LIST},
@@ -4077,17 +4088,24 @@ static UiNxMenuKind UI_NX_MenuKind(const menuDef_t *menu)
     };
     UiNxMenuKind kind = UI_NX_MENU_OTHER;
     for (const auto &entry : kinds)
+    {
         if (!I_stricmp(menu->window.name, entry.name))
+        {
             kind = entry.kind;
-    s_nxKindMenu = menu;
-    s_nxKind = kind;
+            break;
+        }
+    }
+    const unsigned slot = s_nxKindNext++ & 3u;
+    s_nxKindCache[slot].menu = menu;
+    s_nxKindCache[slot].kind = kind;
     return kind;
 }
 
 static void UI_NX_ForgetMenuKind(const menuDef_t *menu)
 {
-    if (s_nxKindMenu == menu)
-        s_nxKindMenu = nullptr;
+    for (unsigned i = 0; i < 4; ++i)
+        if (s_nxKindCache[i].menu == menu)
+            s_nxKindCache[i].menu = nullptr;
 }
 
 bool UI_NX_IsGamepadOptionsMenu(const menuDef_t *menu)
@@ -5232,6 +5250,7 @@ void    Menus_SetupOpenMenu(int localClientNum, UiContext *dc, menuDef_t *menu)
     if (!settingsPage && !settingsRoot)
         UI_NX_EnsureMenuFocus(localClientNum, dc, menu);
 #endif
+    Directory_PostOpenMenu(localClientNum, dc, menu);
 
     if (dc->isCursorVisible)
     {
@@ -9520,6 +9539,8 @@ static const char *s_nxMenuHiddenWhy;
 // the stack are named.
 static void NX_MenuNotPainted(UiContext *dc, menuDef_t *menu, const char *why)
 {
+    if (!NxProf_Enabled())
+        return;
     static struct { const menuDef_t *menu; const char *why; } s_seen[48];
     static unsigned s_nSeen;
     if (!Menus_MenuIsInStack(dc, menu))

@@ -8,6 +8,93 @@
 #include <mutex>
 static std::mutex s_nxIwdReferenceLock;
 #endif
+#ifdef __SWITCH__
+#include <cctype>
+#include <dirent.h>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+static std::mutex s_nxDirCacheLock;
+struct NxDirCacheEntry {
+    bool exists = false;
+    std::unordered_set<std::string> files;
+};
+static std::unordered_map<std::string, NxDirCacheEntry> s_nxDirCache;
+
+static bool FS_NX_SplitDirPath(const char *ospath, std::string &dirPath, std::string &lowerDirKey, std::string &lowerLeaf)
+{
+    if (!ospath || !*ospath)
+        return false;
+    std::string norm;
+    norm.reserve(256);
+    for (const char *p = ospath; *p; ++p) {
+        char c = (*p == '\\') ? '/' : *p;
+        if (c == '/' && !norm.empty() && norm.back() == '/')
+            continue;
+        norm.push_back(c);
+    }
+    const size_t slash = norm.rfind('/');
+    if (slash == std::string::npos || slash + 1 >= norm.size())
+        return false;
+    dirPath = (slash == 0) ? "/" : norm.substr(0, slash);
+    if (!dirPath.empty() && dirPath.back() == ':')
+        dirPath.push_back('/');
+    lowerDirKey.resize(dirPath.size());
+    for (size_t i = 0; i < dirPath.size(); ++i)
+        lowerDirKey[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(dirPath[i])));
+    const size_t leafLen = norm.size() - (slash + 1);
+    lowerLeaf.resize(leafLen);
+    for (size_t i = 0; i < leafLen; ++i)
+        lowerLeaf[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(norm[slash + 1 + i])));
+    return true;
+}
+
+static bool FS_NX_DirFileMightExist(const char *ospath)
+{
+    if (!ospath || !*ospath)
+        return false;
+    std::string dirPath, lowerDirKey, lowerLeaf;
+    if (!FS_NX_SplitDirPath(ospath, dirPath, lowerDirKey, lowerLeaf))
+        return true;
+    std::lock_guard<std::mutex> lock(s_nxDirCacheLock);
+    auto it = s_nxDirCache.find(lowerDirKey);
+    if (it == s_nxDirCache.end()) {
+        NxDirCacheEntry entry;
+        if (DIR *d = opendir(dirPath.c_str())) {
+            entry.exists = true;
+            while (struct dirent *ent = readdir(d)) {
+                const char *name = ent->d_name;
+                if (!name || !name[0] || (name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]))))
+                    continue;
+                std::string lname;
+                lname.reserve(64);
+                for (const char *q = name; *q; ++q)
+                    lname.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*q))));
+                entry.files.emplace(std::move(lname));
+            }
+            closedir(d);
+        }
+        it = s_nxDirCache.emplace(std::move(lowerDirKey), std::move(entry)).first;
+    }
+    return it->second.exists && it->second.files.find(lowerLeaf) != it->second.files.end();
+}
+
+static void FS_NX_InvalidateDirForPath(const char *ospath)
+{
+    std::string dirPath, lowerDirKey, lowerLeaf;
+    if (!FS_NX_SplitDirPath(ospath, dirPath, lowerDirKey, lowerLeaf))
+        return;
+    std::lock_guard<std::mutex> lock(s_nxDirCacheLock);
+    s_nxDirCache.erase(lowerDirKey);
+}
+
+static void FS_NX_ClearDirCache()
+{
+    std::lock_guard<std::mutex> lock(s_nxDirCacheLock);
+    s_nxDirCache.clear();
+}
+#endif
 #include <qcommon/common.h>
 
 #include <qcommon/unzip.h>
@@ -513,6 +600,9 @@ void __cdecl FS_CopyFile(char *fromOSPath, char *toOSPath)
         }
         else
         {
+#ifdef __SWITCH__
+            FS_NX_InvalidateDirForPath(toOSPath);
+#endif
             if ( FS_FileWrite(buf, len, fa) != len )
                 Com_Error(ERR_FATAL, "Short write in FS_CopyFile()");
             FS_FileClose(fa);
@@ -524,6 +614,9 @@ void __cdecl FS_CopyFile(char *fromOSPath, char *toOSPath)
 void __cdecl FS_Remove(const char *osPath)
 {
     remove(osPath);
+#ifdef __SWITCH__
+    FS_NX_InvalidateDirForPath(osPath);
+#endif
 }
 
 void __cdecl FS_FCloseFile(int h)
@@ -615,6 +708,9 @@ int __cdecl FS_GetHandleAndOpenFile(const char *filename, const char *ospath, Fs
     fp = FS_FileOpenWriteBinary(ospath);
     if (!fp)
         return 0;
+#ifdef __SWITCH__
+    FS_NX_InvalidateDirForPath(ospath);
+#endif
     f = FS_HandleForFile(filename, thread);
     fsh[f].zipFile = 0;
     fsh[f].handleFiles.file.o = fp;
@@ -657,6 +753,9 @@ int __cdecl FS_FOpenTextFileWrite(char *filename)
     f = FS_FileOpenWriteText(ospath);
     if (!f)
         return 0;
+#ifdef __SWITCH__
+    FS_NX_InvalidateDirForPath(ospath);
+#endif
     h = FS_HandleForFileCurrentThread(filename);
     fsh[h].zipFile = 0;
     fsh[h].handleFiles.file.o = f;
@@ -688,6 +787,9 @@ int __cdecl FS_FOpenFileAppend(char *filename)
     f = FS_FileOpenAppendText(ospath);
     if (!f)
         return 0;
+#ifdef __SWITCH__
+    FS_NX_InvalidateDirForPath(ospath);
+#endif
     h = FS_HandleForFileCurrentThread(filename);
     fsh[h].zipFile = 0;
     I_strncpyz(fsh[h].name, filename, 256);
@@ -909,7 +1011,11 @@ unsigned int __cdecl FS_FOpenFileReadForThread(const char *filename, int *file, 
                             {
                                 dir = search->dir;
                                 FS_BuildOSPathForThread(dir->path, dir->gamedir, sanitizedName, netpath, thread);
+#ifdef __SWITCH__
+                                fsh[*file].handleFiles.file.o = FS_NX_DirFileMightExist(netpath) ? FS_FileOpenReadBinary(netpath) : 0;
+#else
                                 fsh[*file].handleFiles.file.o = FS_FileOpenReadBinary(netpath);
+#endif
                                 if ( fsh[*file].handleFiles.file.o )
                                 {
                                     if (!search->bLocalized && !search->ignorePureCheck && !FS_PureIgnoreFiles(sanitizedName))
@@ -948,7 +1054,11 @@ unsigned int __cdecl FS_FOpenFileReadForThread(const char *filename, int *file, 
                             {
                                 dir = search->dir;
                                 FS_BuildOSPathForThread(dir->path, dir->gamedir, sanitizedName, netpath, thread);
+#ifdef __SWITCH__
+                                filetemp = FS_NX_DirFileMightExist(netpath) ? FS_FileOpenReadBinary(netpath) : 0;
+#else
                                 filetemp = FS_FileOpenReadBinary(netpath);
+#endif
                                 if ( filetemp )
                                 {
                                     wasSkipped = 1;
@@ -1015,12 +1125,24 @@ unsigned int __cdecl FS_FOpenFileReadForThread(const char *filename, int *file, 
                     {
                         dir = search->dir;
                         FS_BuildOSPathForThread(dir->path, dir->gamedir, sanitizedName, netpath, thread);
+#ifdef __SWITCH__
+                        if ( FS_NX_DirFileMightExist(netpath) )
+                        {
+                            filetemp = FS_FileOpenReadBinary(netpath);
+                            if ( filetemp )
+                            {
+                                FS_FileClose(filetemp);
+                                return 1;
+                            }
+                        }
+#else
                         filetemp = FS_FileOpenReadBinary(netpath);
                         if ( filetemp )
                         {
                             FS_FileClose(filetemp);
                             return 1;
                         }
+#endif
                     }
                 }
             }
@@ -1078,10 +1200,15 @@ bool FS_NX_OpenWorkerFile(const char *filename, FsNxWorkerFile *out)
                 continue;
             FS_BuildOSPathForThread(search->dir->path, search->dir->gamedir, sanitizedName, netpath,
                                     FS_THREAD_DATABASE);
+#ifdef __SWITCH__
+            if (*netpath && FS_NX_DirFileMightExist(netpath))
+                return false;
+#else
             if (FILE *loose = *netpath ? FS_FileOpenReadBinary(netpath) : nullptr) {
                 FS_FileClose(loose);
                 return false;
             }
+#endif
         }
     }
     return false;
@@ -1572,7 +1699,11 @@ int __cdecl FS_GetFileOsPath(const char *filename, char *ospath)
             {
                 dir = search->dir;
                 FS_BuildOSPathForThread(dir->path, dir->gamedir, sanitizedName, ospath, FS_THREAD_MAIN);
+#ifdef __SWITCH__
+                fp = FS_NX_DirFileMightExist(ospath) ? FS_FileOpenReadBinary(ospath) : 0;
+#else
                 fp = FS_FileOpenReadBinary(ospath);
+#endif
                 if ( fp )
                 {
                     FS_FileClose(fp);
@@ -2268,8 +2399,17 @@ iwd_t *__cdecl FS_LoadZipFile(char *zipfile, const char *basename)
 
     fs_numHeaderLongs = 0;
     uf = (unsigned __int8 *)unzOpen(zipfile);
-    if ( unzGetGlobalInfo(uf, &gi) )
+    if ( !uf || unzGetGlobalInfo(uf, &gi) )
+    {
+        if ( uf )
+            unzClose(uf);
         return 0;
+    }
+    if ( gi.number_entry == 0 )
+    {
+        unzClose(uf);
+        return 0;
+    }
     fs_iwdFileCount += gi.number_entry;
     len = 0;
     unzGoToFirstFile(uf);
@@ -2344,12 +2484,20 @@ iwd_t *__cdecl FS_LoadFakeIwdFile(char *fakeiwdfile, const char *basename)
 
     buf = 0;
     f = FS_FileOpenReadBinary(fakeiwdfile);
+    if ( !f )
+        return 0;
     iwd = 0;
     len = FS_FileGetFileSize(f);
     if ( len >= 8 )
     {
         buf = Z_Malloc(len, "FS_LoadFakeIwdFile1", 3);
-        if ( FS_FileRead(buf, len, f) == len && (int)*buf >= (int)buf[1] )
+        // Never misparse a ZIP/IWD (e.g. an empty 22-byte archive whose PK\x05\x06 EOCD header
+        // would otherwise satisfy the fake-IWD integer comparison).
+        if ( FS_FileRead(buf, len, f) == len
+            && memcmp(buf, "PK", 2) != 0
+            && (int)*buf >= (int)buf[1]
+            && (int)buf[1] >= 0
+            && 8 + 4 * (size_t)buf[1] <= len )
         {
             fs_headerLongs = (int *)(buf + 2);
             iwd = (iwd_t *)Z_Malloc(sizeof(iwd_t), "FS_LoadFakeIwdFile2", 3);
@@ -2484,6 +2632,10 @@ void __cdecl FS_Shutdown()
     }
     FS_ShutdownSearchPaths(fs_searchpaths);
     fs_searchpaths = 0;
+    fs_iwdFileCount = 0;
+#ifdef __SWITCH__
+    FS_NX_ClearDirCache();
+#endif
     FS_RemoveCommands();
 }
 
@@ -2548,11 +2700,25 @@ void __cdecl FS_Startup(const char *gameName, bool allow_devraw)
     }
     if ( *(_BYTE *)fs_gameDirVar->current.string
         && !I_stricmp(gameName, "main")
-        && I_stricmp(fs_gameDirVar->current.string, gameName)
-        && *(_BYTE *)fs_basepath->current.string )
+        && I_stricmp(fs_gameDirVar->current.string, gameName) )
     {
-        FS_AddGameDirectory((char *)fs_basepath->current.string, "usermaps", 0, 0);
-        FS_AddGameDirectory((char *)fs_basepath->current.string, fs_gameDirVar->current.string, 0, 0);
+        const bool hasBase = *(_BYTE *)fs_basepath->current.string != 0;
+        const bool hasHome = *(_BYTE *)fs_homepath->current.string != 0
+            && (!hasBase || I_stricmp(fs_homepath->current.string, fs_basepath->current.string) != 0);
+        if ( hasBase )
+        {
+            FS_AddGameDirectory((char *)fs_basepath->current.string, "usermaps", 0, 0);
+            FS_AddGameDirectory((char *)fs_basepath->current.string, va("%s/main", fs_gameDirVar->current.string), 0, 0);
+            FS_AddLocalizedGameDirectory((char *)fs_basepath->current.string, fs_gameDirVar->current.string);
+            FS_AddGameDirectory((char *)fs_basepath->current.string, fs_gameDirVar->current.string, 0, 0);
+        }
+        if ( hasHome )
+        {
+            FS_AddGameDirectory((char *)fs_homepath->current.string, "usermaps", 0, 0);
+            FS_AddGameDirectory((char *)fs_homepath->current.string, va("%s/main", fs_gameDirVar->current.string), 0, 0);
+            FS_AddLocalizedGameDirectory((char *)fs_homepath->current.string, fs_gameDirVar->current.string);
+            FS_AddGameDirectory((char *)fs_homepath->current.string, fs_gameDirVar->current.string, 0, 0);
+        }
     }
     Com_ReadCDKey();
     //BLOPS_NULLSUB();
@@ -2867,6 +3033,7 @@ void __cdecl FS_Restart(int localClientNum, int checksumFeed)
     }
 
     FS_Shutdown();
+    Com_ResetLevelDependencies();
     fs_checksumFeed = checksumFeed;
     FS_ClearIwdReferences();
     FS_ShutDownIwdPureCheckReferences();
@@ -2910,7 +3077,11 @@ void __cdecl FS_Restart(int localClientNum, int checksumFeed)
     }
     if ( I_stricmp(fs_gameDirVar->current.string, lastValidGame) && !Com_SafeMode() )
     {
+#ifdef KISAK_SP
+        v2 = va("exec %s\n", "config.cfg");
+#else
         v2 = va("exec %s\n", "config_mp.cfg");
+#endif
         Cbuf_AddText(0, v2);
     }
     I_strncpyz(lastValidBase, fs_basepath->current.string, 256);

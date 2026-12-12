@@ -2517,6 +2517,15 @@ void __cdecl CG_LoopFx(int localClientNum, centity_s *cent)
             cent->pose.fx.triggerTime = period + cgameGlob->time;
 #endif
         }
+        if ( period > 0 && cgameGlob->time - cent->pose.fx.triggerTime >= period )
+        {
+            const int skippedPeriods = (cgameGlob->time - cent->pose.fx.triggerTime) / period;
+#ifdef KISAK_SP
+            cent->pose.fx.triggerTime = std::bit_cast<int>((unsigned int)cent->pose.fx.triggerTime + (unsigned int)(skippedPeriods * period));
+#else
+            cent->pose.fx.triggerTime += skippedPeriods * period;
+#endif
+        }
         while ( cgameGlob->time >= cent->pose.fx.triggerTime && UniqueHandleToEffect(localClientNum, cent->pose.fx.effect) )
         {
             FX_RetriggerEffect(localClientNum, cent->pose.fx.effect, cent->pose.fx.triggerTime);
@@ -4984,7 +4993,7 @@ void __cdecl CG_Item(int localClientNum, centity_s *cent)
     const playerState_s *ps; // [esp+6Ch] [ebp-4h]
 
     ps = CG_GetPredictedPlayerState(localClientNum);
-    if ( cent->nextState.un3.item >= 2048 )
+    if ( cent->nextState.un3.item >= BG_ITEMLIST_SIZE )
         Com_Error(ERR_DROP, "Bad item index %i on entity", cent->nextState.un3.item);
     if ( (cent->nextState.lerp.eFlags & 0x20) == 0
         && (((unsigned int)0x800000 & cent->nextState.lerp.eFlags2) == 0 || (ps->perks[1] & 0x200) != 0) )

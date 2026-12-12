@@ -24,6 +24,9 @@ script = (root / 'src/game_mp/g_scr_main_mp.cpp').read_text()
 state = script[script.index('struct SPChangeLevelState'):script.index('\nstatic void __cdecl GScr_SetThreatBias_SP()')]
 functions = [function(path, name) for path, name in [
     ('qcommon/dvar_cmds.cpp', 'Dvar_WriteSingleVariable'),
+    ('qcommon/common.cpp', 'Com_BaseConfigFilename'),
+    ('qcommon/common.cpp', 'Com_BuildProfileConfigName'),
+    ('qcommon/common.cpp', 'Com_GetCurrentProfileConfigName'),
     ('qcommon/common.cpp', 'Com_WriteConfigToFile'),
     ('qcommon/common.cpp', 'Com_WriteConfiguration'),
     ('qcommon/common.cpp', 'Com_WriteConfig_f'),
@@ -59,8 +62,8 @@ struct dvar_s {
 };
 using dvar_t=dvar_s;
 std::map<std::string,dvar_s> dvars;
-dvar_s reload, delay, changeDelay, home;
-dvar_s *g_reloading=&reload,*g_deathDelay=&delay,*g_changelevel_time=&changeDelay,*fs_homepath=&home;
+dvar_s reload, delay, changeDelay, home, gameDir;
+dvar_s *g_reloading=&reload,*g_deathDelay=&delay,*g_changelevel_time=&changeDelay,*fs_homepath=&home,*fs_gameDirVar=&gameDir;
 struct cg_s { int time; int landTime; float landChange; };
 struct gentity_s { int health=100; } player;
 struct { int player=1; } scr_const;
@@ -111,6 +114,9 @@ const char* Dvar_DisplayableLatchedValue(const dvar_s* d) { return Dvar_GetVaria
 int I_strcmp(const char* a,const char* b) { return strcmp(a,b); }
 int I_stricmp(const char* a,const char* b) { return strcmp(a,b); }
 void I_strncpyz(char* out,const char* in,size_t size) { snprintf(out,size,"%s",in); }
+int Com_sprintf(char* dest,size_t size,const char* fmt,...) {
+ va_list args;va_start(args,fmt);int n=vsnprintf(dest,size,fmt,args);va_end(args);return n;
+}
 void Com_Printf(int,const char*,...) { }
 int Scr_GetNumParam(int) { return (int)parameters.size(); }
 const char* Scr_GetString(unsigned i,int) { return parameters.at(i).c_str(); }
