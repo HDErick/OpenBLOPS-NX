@@ -21128,7 +21128,7 @@ static void __cdecl GScr_SetMissionDvar_SP()
         }
         case DVAR_TYPE_STRING:
         {
-            char *value = Scr_GetString(1, SCRIPTINSTANCE_SERVER);
+            const char *value = Scr_GetString(1, SCRIPTINSTANCE_SERVER);
             if (!I_strcmp(dvarName, "mis_difficulty"))
             {
                 // One digit per level: the best difficulty it was beaten on.
