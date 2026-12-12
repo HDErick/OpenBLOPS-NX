@@ -251,8 +251,28 @@ void OpenHost(UiContext *dc)
 void Back(UiContext *dc, const char *name)
 {
     if (Named(name, browserName)) { Directory_CancelJoin(); Directory_CancelRefresh(); }
+    const bool wasHostOrBrowser = Named(name, hostName) || Named(name, browserName);
     if (Named(name, hostName)) { configuringHost = choosingMap = false; }
     Menus_CloseByName(0, dc, name);
+    if (wasHostOrBrowser && dc && dc->openMenuCount == 0)
+    {
+        Menus_OpenByName(0, dc, "main");
+        Menus_CloseByName(0, dc, "main_text");
+        Menus_CloseByName(0, dc, "main_lockout");
+        Menus_OpenByName(0, dc, "main_online");
+        Menus_OpenByName(0, dc, "menu_xboxlive");
+    }
+}
+void ReopenHostAfterMapPicker(UiContext *dc)
+{
+    Menus_CloseAll(0, dc);
+    configuringHost = true;
+    Menus_OpenByName(0, dc, "main");
+    Menus_CloseByName(0, dc, "main_text");
+    Menus_CloseByName(0, dc, "main_lockout");
+    Menus_OpenByName(0, dc, "main_online");
+    Menus_OpenByName(0, dc, "menu_xboxlive");
+    Menus_OpenByName(0, dc, hostName);
 }
 
 void AddCustomMapsRow(menuDef_t *menu, std::list<Item> &owned, std::vector<itemDef_s *> &items);
@@ -682,11 +702,16 @@ void ScanInstalledMods()
                     FS_FreeFileList(iwds);
                 }
             }
-            if (!hasMod) continue;
+            if (!hasMod)
+            {
+                Com_Printf(14, "Mods: skipped '%s' in '%s' (no mod zone/IWD found)\n", mod.c_str(), modsDir.c_str());
+                continue;
+            }
             seen.push_back(mod);
             found.push_back({mod, mod, ReadModDescription(modDir), false});
         }
         FS_FreeFileList(mods);
+        Com_Printf(14, "Mods: scanned '%s' -> %d mod(s) (%d dir entries)\n", modsDir.c_str(), int(found.size()), modCount);
     }
     std::sort(found.begin(), found.end(),
         [](const InstalledMod &a, const InstalledMod &b) { return I_stricmp(a.folder.c_str(), b.folder.c_str()) < 0; });
@@ -1136,13 +1161,13 @@ void PatchMapSelectMenu(UiContext *, menuDef_t *menu)
         part.text.textStyle = 0;
         part.item.onEvent = nullptr;
         Event(part, 0, "action", "play uin_navigation_click ;");
-        Event(part, 1, "onFocus", "play uin_navigation_over ;");
-        Event(part, 2, "leaveFocus", ";");
+        Event(part, 1, "onFocus", "play uin_navigation_over ; setcolor bordercolor .953 .722 .212 1 ;");
+        Event(part, 2, "leaveFocus", "setcolor bordercolor .55 .65 .72 .55 ;");
         pm.items.push_back(&part.item);
         return &part.item;
     };
 
-    pm.tabStock = makeTab("ob_map_tab_stock", "@MENU_MAPS_CAPS", listX, 96.0f);
+    pm.tabStock = makeTab("ob_map_tab_stock", "MAPS", listX, 96.0f);
     pm.tabCustom = makeTab("ob_map_tab_custom", "CUSTOM MAPS", listX + 100.0f, 124.0f);
 
     static const char *const kRowNames[kCustomMapVisibleRows] = {
@@ -1307,6 +1332,20 @@ void LaunchCustomMapFromMapMenu(UiContext *dc, menuDef_t *menu, const ActiveCust
     Cbuf_AddText(0, va("setclientbeingusedandprimaryandactive\nwait; wait; map %s\n", entry.map.c_str()));
 }
 
+itemDef_s *FindFirstStockMapItem(const PatchedMapMenu &pm)
+{
+    if (!pm.menu) return nullptr;
+    for (int i = 0; i < pm.stockItemCount && i < pm.menu->itemCount; ++i)
+    {
+        itemDef_s *it = pm.menu->items[i];
+        const auto &r = it->window.rect;
+        if (it->type == 3 && it->typeData.textDef && r.x < -100.0f && r.y >= -145.0f && r.y <= 90.0f
+            && (it->window.staticFlags & 0x100000) == 0)
+            return it;
+    }
+    return nullptr;
+}
+
 void SwitchMapSelectTab(UiContext *dc, menuDef_t *menu, bool customTab)
 {
     auto *pm = FindPatchedMapMenu(menu);
@@ -1315,24 +1354,14 @@ void SwitchMapSelectTab(UiContext *dc, menuDef_t *menu, bool customTab)
     SyncCustomMapTab(*pm);
     if (customMapsTabActive)
     {
-        Item_RunScript(0, dc, pm->rowItems[0], "play uin_navigation_over ; setFocus ob_cmap_row_0 ;");
+        const int targetRow = std::clamp(customMapSelectedIndex - customMapScrollOffset, 0,
+            std::min(kCustomMapVisibleRows, int(activeModCustomMaps.size())) - 1);
+        if (pm->rowItems[targetRow])
+            Item_RunScript(0, dc, pm->rowItems[targetRow], va("play uin_navigation_over ; setFocus ob_cmap_row_%d ;", targetRow));
     }
-    else
+    else if (itemDef_s *firstStock = FindFirstStockMapItem(*pm))
     {
-        itemDef_s *firstStock = nullptr;
-        for (int i = 0; i < pm->stockItemCount; ++i)
-        {
-            itemDef_s *it = menu->items[i];
-            const auto &r = it->window.rect;
-            if (it->type == 3 && r.x < -100.0f && r.y >= -135.0f && r.y <= 90.0f
-                && (it->window.staticFlags & 0x100000) == 0)
-            {
-                firstStock = it;
-                break;
-            }
-        }
-        if (firstStock)
-            Item_SetFocus(0, dc, firstStock, firstStock->window.rect.x, firstStock->window.rect.y);
+        Item_SetFocus(0, dc, firstStock, firstStock->window.rect.x, firstStock->window.rect.y);
     }
 }
 
@@ -1796,6 +1825,28 @@ void Directory_MenuOpening(int localClientNum, UiContext *dc, menuDef_t *menu)
     }
 }
 
+void Directory_PostOpenMenu(int localClientNum, UiContext *dc, menuDef_t *menu)
+{
+    if (localClientNum || !dc || !menu || !menu->window.name) return;
+    if ((!Named(menu->window.name, "levels_zombie") && !Named(menu->window.name, "settings"))
+        || activeModCustomMaps.empty())
+        return;
+    auto *pm = FindPatchedMapMenu(menu);
+    if (!pm) return;
+    if (customMapsTabActive)
+    {
+        const int targetRow = std::clamp(customMapSelectedIndex - customMapScrollOffset, 0,
+            std::min(kCustomMapVisibleRows, int(activeModCustomMaps.size())) - 1);
+        if (pm->rowItems[targetRow])
+            Item_SetFocus(localClientNum, dc, pm->rowItems[targetRow],
+                pm->rowItems[targetRow]->window.rect.x, pm->rowItems[targetRow]->window.rect.y);
+    }
+    else if (itemDef_s *firstStock = FindFirstStockMapItem(*pm))
+    {
+        Item_SetFocus(localClientNum, dc, firstStock, firstStock->window.rect.x, firstStock->window.rect.y);
+    }
+}
+
 bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *item, const char *event)
 {
     if (localClientNum || !item || !item->parent) return false;
@@ -1819,8 +1870,8 @@ bool Directory_HandleMenuEvent(int localClientNum, UiContext *dc, itemDef_s *ite
     if (Named(menu, "levels_zombie") && choosingMap && Named(event, "onESC"))
     {
         choosingMap = false;
-        Menus_CloseAll(0, dc); configuringHost = true;
-        Menus_OpenByName(0, dc, hostName); return true;
+        ReopenHostAfterMapPicker(dc);
+        return true;
     }
     if ((Named(menu, browserName) || Named(menu, hostName) || Named(menu, customMenuName))
         && (Named(event, "onESC") || (action && Named(name, "directory_back"))))
@@ -1975,6 +2026,8 @@ bool Directory_HandleZombiesControllerKey(int localClientNum, UiContext *dc, men
     const char *name = menu->window.name;
     const bool up = key == K_UPARROW || key == K_DPAD_UP || key == K_APAD_UP;
     const bool down = key == K_DOWNARROW || key == K_DPAD_DOWN || key == K_APAD_DOWN;
+    const bool left = key == K_LEFTARROW || key == K_DPAD_LEFT || key == K_APAD_LEFT;
+    const bool right = key == K_RIGHTARROW || key == K_DPAD_RIGHT || key == K_APAD_RIGHT;
 
     if (Named(name, customMenuName))
     {
@@ -2028,14 +2081,53 @@ bool Directory_HandleZombiesControllerKey(int localClientNum, UiContext *dc, men
 
     if ((Named(name, "levels_zombie") || Named(name, "settings")) && !activeModCustomMaps.empty())
     {
-        if (key == K_BUTTON_LSHLDR && customMapsTabActive)
+        if (key == K_BUTTON_LSHLDR)
         {
-            SwitchMapSelectTab(dc, menu, false);
+            if (customMapsTabActive) SwitchMapSelectTab(dc, menu, false);
             return true;
         }
-        if (key == K_BUTTON_RSHLDR && !customMapsTabActive)
+        if (key == K_BUTTON_RSHLDR)
         {
-            SwitchMapSelectTab(dc, menu, true);
+            if (!customMapsTabActive) SwitchMapSelectTab(dc, menu, true);
+            return true;
+        }
+        const int cursor = Menu_GetCursorItem(dc->contextIndex, menu);
+        const char *focusedName = (cursor >= 0 && cursor < menu->itemCount) ? menu->items[cursor]->window.name : nullptr;
+        const bool onTab = Named(focusedName, "ob_map_tab_stock") || Named(focusedName, "ob_map_tab_custom");
+        if (onTab)
+        {
+            if (left)
+            {
+                if (customMapsTabActive) SwitchMapSelectTab(dc, menu, false);
+                return true;
+            }
+            if (right)
+            {
+                if (!customMapsTabActive) SwitchMapSelectTab(dc, menu, true);
+                return true;
+            }
+            if (down)
+            {
+                if (auto *pm = FindPatchedMapMenu(menu))
+                {
+                    itemDef_s *target = customMapsTabActive ? pm->rowItems[0] : FindFirstStockMapItem(*pm);
+                    if (target)
+                        Item_SetFocus(0, dc, target, target->window.rect.x, target->window.rect.y);
+                }
+                return true;
+            }
+            if (key == K_BUTTON_A)
+            {
+                SwitchMapSelectTab(dc, menu, Named(focusedName, "ob_map_tab_custom"));
+                return true;
+            }
+        }
+        if (!Named(name, "settings") && (left || right))
+        {
+            if (left && customMapsTabActive)
+                SwitchMapSelectTab(dc, menu, false);
+            else if (right && !customMapsTabActive)
+                SwitchMapSelectTab(dc, menu, true);
             return true;
         }
         if (!customMapsTabActive)
@@ -2043,15 +2135,6 @@ bool Directory_HandleZombiesControllerKey(int localClientNum, UiContext *dc, men
 
         if (key == K_BUTTON_A)
         {
-            const int cursor = Menu_GetCursorItem(dc->contextIndex, menu);
-            const char *focusedName = (cursor >= 0 && cursor < menu->itemCount) ? menu->items[cursor]->window.name : nullptr;
-            if (Named(focusedName, "ob_map_tab_stock"))
-            {
-                SwitchMapSelectTab(dc, menu, false);
-                return true;
-            }
-            if (Named(focusedName, "ob_map_tab_custom"))
-                return true;
             if (customMapSelectedIndex >= 0 && customMapSelectedIndex < int(activeModCustomMaps.size()))
             {
                 LaunchCustomMapFromMapMenu(dc, menu, activeModCustomMaps[customMapSelectedIndex]);
@@ -2106,8 +2189,7 @@ bool Directory_StartZombieMapNotify(int localClientNum, const char *notify)
     // Complete native picker callbacks first; none may re-enable solo mode
     // after the co-op launch has selected its four-client memory allocation.
     auto *dc = &UI_GetInfo(0)->uiDC;
-    Menus_CloseAll(0, dc); configuringHost = true;
-    Menus_OpenByName(0, dc, hostName);
+    ReopenHostAfterMapPicker(dc);
     return true;
 }
 void Directory_ApplyHostPlayerLimit(const char *, bool)

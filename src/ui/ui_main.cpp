@@ -381,13 +381,21 @@ void UI_DrawActiveModWatermark(int localClientNum, float alpha)
 
     const int width = UI_TextWidth(label, 0, font, scale);
     const float color[4] = { 1.0f, 1.0f, 1.0f, 0.85f * alpha };
+    float y = 22.0f;
+    const char *topMenu = UI_GetTopActiveMenuName(localClientNum);
+    if ( topMenu && (!I_stricmp(topMenu, "menu_xboxlive")
+        || !I_stricmp(topMenu, "menu_xboxlive_privatelobby")
+        || !I_stricmp(topMenu, "menu_xboxlive_lobby")) )
+    {
+        y = 50.0f;
+    }
     UI_DrawText(
         scrPlace,
         label,
         0x7FFFFFFF,
         font,
         -12.0f - (float)width,
-        22.0f,
+        y,
         3,
         1,
         scale,

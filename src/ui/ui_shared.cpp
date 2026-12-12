@@ -5250,6 +5250,7 @@ void    Menus_SetupOpenMenu(int localClientNum, UiContext *dc, menuDef_t *menu)
     if (!settingsPage && !settingsRoot)
         UI_NX_EnsureMenuFocus(localClientNum, dc, menu);
 #endif
+    Directory_PostOpenMenu(localClientNum, dc, menu);
 
     if (dc->isCursorVisible)
     {

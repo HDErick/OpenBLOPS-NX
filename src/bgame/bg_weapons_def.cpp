@@ -24,7 +24,7 @@ WeaponVariantDef *bg_weaponVariantDefs[2048];
 WeaponVariantDefHash bg_weaponVariantNameHashTable[2048];
 bool bg_weaponVariantNameHashTableSorted;
 
-gitem_s bg_itemlist[2048];
+gitem_s bg_itemlist[BG_ITEMLIST_SIZE];
 
 unsigned int __cdecl BG_GetNumWeapons()
 {
@@ -154,7 +154,7 @@ void __cdecl BG_ClearWeaponDef()
     int itemIdx; // [esp+0h] [ebp-4h]
 
     BG_InitDefaultWeaponDef();
-    for ( itemIdx = 1; itemIdx < 2048; ++itemIdx )
+    for ( itemIdx = 1; itemIdx < BG_ITEMLIST_SIZE; ++itemIdx )
         bg_itemlist[itemIdx].giType = IT_BAD;
     BG_ClearWeaponDefAmmo();
     BG_LoadPlayerAnimTypes();
@@ -186,9 +186,13 @@ void __cdecl BG_SetupWeaponIndex(unsigned int weapIndex)
 void __cdecl BG_FillInWeaponItems(unsigned int weapIndex)
 {
 #ifdef KISAK_SP
+    if ( weapIndex >= BG_ITEM_WEAPON_STRIDE )
+        return;
     for (unsigned int weaponModel = 0; weaponModel < 16; ++weaponModel)
         bg_itemlist[weapIndex + BG_ITEM_WEAPON_STRIDE * weaponModel].giType = IT_WEAPON;
 #else
+    if ( weapIndex >= BG_ITEMLIST_SIZE )
+        return;
     bg_itemlist[weapIndex].giType = IT_WEAPON;
 #endif
 }

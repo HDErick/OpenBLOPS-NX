@@ -4848,6 +4848,21 @@ LABEL24:
                 }
             }
             DB_RemoveXAsset(&assetEntry->asset);
+            pOverrideAssetEntryIndex = &assetEntry->nextOverride;
+            while ( *pOverrideAssetEntryIndex )
+            {
+                overrideAssetEntry = &g_assetEntryPool[*pOverrideAssetEntryIndex];
+                if ( overrideAssetEntry->entry.zoneIndex == zoneIndex )
+                {
+                    DB_RemoveXAsset(&overrideAssetEntry->entry.asset);
+                    *pOverrideAssetEntryIndex = overrideAssetEntry->entry.nextOverride;
+                    DB_FreeXAssetEntry((XAssetEntryPoolEntry *)&overrideAssetEntry->entry);
+                }
+                else
+                {
+                    pOverrideAssetEntryIndex = &overrideAssetEntry->entry.nextOverride;
+                }
+            }
             overrideAssetEntryIndex = assetEntry->nextOverride;
             if ( overrideAssetEntryIndex )
             {

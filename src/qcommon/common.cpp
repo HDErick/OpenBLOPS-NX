@@ -1954,7 +1954,14 @@ void __cdecl Com_InitUIAndCommonXAssets()
 
 unsigned int __cdecl Com_CalculateStreamBuffer()
 {
-    return 402653184;
+#if defined(KISAK_NX) && !defined(KISAK_NX2)
+    // Switch 1 shares ~3.2 GB across CPU zones and NVK Vulkan Heap 0 (~1.75 GB
+    // budget); cap streamed IWIs at 192 MB so static fastfile textures plus
+    // streamed high-mips fit comfortably on mega-mods.
+    return 201326592u;
+#else
+    return 402653184u;
+#endif
 }
 
 void __cdecl Com_Init(char *commandLine)
